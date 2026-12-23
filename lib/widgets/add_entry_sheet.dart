@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/customer.dart';
@@ -52,6 +53,7 @@ class _AddEntrySheetState extends State<_AddEntrySheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _modelCtrl;
   late final TextEditingController _descCtrl;
+  late final TextEditingController _qtyCtrl;
 
   Customer? _selectedCustomer;
   late EntryDirection _direction;
@@ -72,6 +74,7 @@ class _AddEntrySheetState extends State<_AddEntrySheet> {
     _direction = e?.direction ?? widget.initialDirection;
     _type = e?.type ?? EntryType.returnItem;
     _quantity = e?.quantity ?? 1;
+    _qtyCtrl = TextEditingController(text: '$_quantity');
     _deadline = e?.deadline ?? DateTime.now().add(const Duration(hours: 6));
 
     if (widget.preselectedCustomer != null) {
@@ -87,7 +90,17 @@ class _AddEntrySheetState extends State<_AddEntrySheet> {
   void dispose() {
     _modelCtrl.dispose();
     _descCtrl.dispose();
+    _qtyCtrl.dispose();
     super.dispose();
+  }
+
+  void _setQuantity(int value) {
+    final next = value.clamp(1, 999999);
+    setState(() {
+      _quantity = next;
+      _qtyCtrl.text = '$next';
+      _qtyCtrl.selection = TextSelection.collapsed(offset: _qtyCtrl.text.length);
+    });
   }
 
   Future<void> _pickCustomDeadline() async {
@@ -142,6 +155,13 @@ class _AddEntrySheetState extends State<_AddEntrySheet> {
 
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final parsedQty = int.tryParse(_qtyCtrl.text.trim());
+    if (parsedQty == null || parsedQty < 1) {
+      setState(() => _error = 'Please enter a valid quantity (at least 1).');
+      return;
+    }
+    _quantity = parsedQty.clamp(1, 999999);
+
     if (_selectedCustomer == null && !_isEdit) {
       setState(() => _error = 'Please select or create a customer first.');
       return;
@@ -448,18 +468,32 @@ class _AddEntrySheetState extends State<_AddEntrySheet> {
                 ),
               ],
               const SizedBox(height: 12),
-              // Quantity stepper
+              // Quantity stepper (manual input + +/- buttons)
               Row(
                 children: [
-                  const Text(
-                    'Quantity (pcs)',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Quantity (pcs)',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          'Tap number to type manually',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   Container(
                     decoration: BoxDecoration(
                       color: AppColors.background,
@@ -467,27 +501,62 @@ class _AddEntrySheetState extends State<_AddEntrySheet> {
                       border: Border.all(color: AppColors.border),
                     ),
                     child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
+                          tooltip: 'Decrease quantity',
                           onPressed: _quantity > 1
-                              ? () => setState(() => _quantity--)
+                              ? () => _setQuantity(_quantity - 1)
                               : null,
                           icon: const Icon(Icons.remove_rounded),
                         ),
                         SizedBox(
-                          width: 44,
-                          child: Text(
-                            '$_quantity',
+                          width: 68,
+                          child: TextField(
+                            controller: _qtyCtrl,
+                            keyboardType: TextInputType.number,
                             textAlign: TextAlign.center,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(6),
+                            ],
                             style: const TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textPrimary,
                             ),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              errorBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.symmetric(
+                                vertical: 8,
+                                horizontal: 4,
+                              ),
+                              hintText: '0',
+                            ),
+                            onTap: () {
+                              _qtyCtrl.selection = TextSelection(
+                                baseOffset: 0,
+                                extentOffset: _qtyCtrl.text.length,
+                              );
+                            },
+                            onChanged: (value) {
+                              final parsed = int.tryParse(value.trim());
+                              setState(() {
+                                _quantity = (parsed != null && parsed > 0)
+                                    ? parsed.clamp(1, 999999)
+                                    : 0;
+                              });
+                            },
                           ),
                         ),
                         IconButton(
-                          onPressed: () => setState(() => _quantity++),
+                          tooltip: 'Increase quantity',
+                          onPressed: () => _setQuantity(_quantity + 1),
                           icon: const Icon(Icons.add_rounded),
                         ),
                       ],
